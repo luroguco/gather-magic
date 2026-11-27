@@ -35,7 +35,7 @@ describe("CollectionImportPreview", () => {
     );
 
     const replaceButton = screen.getByRole("button", {
-      name: "Replace current collection"
+      name: "Accept changes"
     });
     expect(replaceButton).toBeDisabled();
 
@@ -67,7 +67,7 @@ describe("CollectionImportPreview", () => {
 
     expect(screen.getByRole("heading", { name: "Collection updated" })).toBeInTheDocument();
     expect(
-      screen.queryByRole("button", { name: "Replace current collection" })
+      screen.queryByRole("button", { name: "Accept changes" })
     ).not.toBeInTheDocument();
   });
 });

@@ -571,6 +571,7 @@ function App() {
   useUntappedGuidePolling({
     activeTab: activeTab === "coach" ? "search" : activeTab,
     untappedGuideActive,
+    untappedImporting,
     lastAutoPreviewedCaptureId,
     setUntappedHelperStatus,
     setUntappedGuideActive,
@@ -580,7 +581,7 @@ function App() {
     setUntappedPreview,
     setUntappedPreviewSource,
     setImportMessage,
-    onError: (message) => setErrorMessage(message)
+    onError: setErrorMessage
   });
 
   const saveDeck = async (deck: Deck) => {
@@ -1579,7 +1580,7 @@ function App() {
           {importMessage}
         </div>
       ) : null}
-      {status && status.cards.total === 0 ? (
+      {activeTab !== "import" && status && status.cards.total === 0 ? (
         <div className="banner warning">
           No Arena catalog is loaded yet. Run <code>npm run db:sync</code> from the project root,
           then refresh the app.
@@ -1706,6 +1707,7 @@ function App() {
               setCsvFile(null);
               setCsvPreview(null);
               setImportMessage("");
+              setErrorMessage("");
             }}
             untappedCaptureSnippet={untappedHelperStatus?.snippet || UNTAPPED_CAPTURE_SNIPPET}
             untappedHelperStatus={untappedHelperStatus}
@@ -1731,6 +1733,7 @@ function App() {
               setUntappedPreview(null);
               setUntappedPreviewSource(null);
               setImportMessage("");
+              setErrorMessage("");
             }}
             collectorHelperStatus={collectorHelperStatus}
             collectorHelperLoading={collectorHelperLoading}
@@ -1754,6 +1757,7 @@ function App() {
               setCollectorPreviewSource(null);
               setCollectorSnapshotError("");
               setImportMessage("");
+              setErrorMessage("");
             }}
             importHistory={importHistory}
             importHistoryLoading={importHistoryLoading}

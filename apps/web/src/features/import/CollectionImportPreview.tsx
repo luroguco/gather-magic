@@ -54,9 +54,6 @@ export function CollectionImportPreview({
   const suspicious = isSuspiciousDiff(preview.diff);
   const previousTitles =
     preview.diff.changedTitles + preview.diff.unchangedTitles + preview.diff.removedTitles;
-  const unresolvedCount = isCsvPreview(preview)
-    ? preview.unresolvedRows.length
-    : preview.unresolvedCards.length + preview.unmatchedEntries.length;
   const collectorCatalogMismatch =
     !isCsvPreview(preview) &&
     preview.source === "collector-snapshot" &&
@@ -67,158 +64,94 @@ export function CollectionImportPreview({
     headingRef.current?.focus();
   }, [preview]);
 
+  if (completed) {
+    return (
+      <section className="collection-complete" role="status">
+        <h2 ref={headingRef} tabIndex={-1}>Collection updated</h2>
+        <p>{preview.ownedTitles.toLocaleString()} cards · {preview.ownedCopies.toLocaleString()} copies</p>
+      </section>
+    );
+  }
+
+  const csv = isCsvPreview(preview);
+  const unresolved = csv ? preview.unresolvedRows.length : preview.unresolvedCards.length;
+  const unmatched = csv ? 0 : preview.unmatchedEntries.length;
+  const unresolvedNames = csv
+    ? preview.unresolvedRows.slice(0, 6).map((entry) => `${entry.Name} · ${entry.Set}`)
+    : preview.unresolvedCards.slice(0, 6).map((entry) => `${entry.name} · ${entry.titleCount.toLocaleString()} copies`);
+
   return (
-    <section
-      aria-label={completed ? "Collection update complete" : "Collection update preview"}
-      className="collection-review"
-    >
-      <div className="panel-header preview-header">
+    <section aria-labelledby="collection-review-heading" className="collection-review">
+      <header>
+        <h2 id="collection-review-heading" ref={headingRef} tabIndex={-1}>Review changes</h2>
+        <p className="collection-sync-note">{getSourceLabel(preview)}</p>
+      </header>
+
+      <dl className="import-diff-summary">
         <div>
-          <h3 ref={headingRef} tabIndex={-1}>
-            {completed ? "Collection updated" : "Review changes"}
-          </h3>
-          <span>
-            {getSourceLabel(preview)}
-            {contextSuffix ? ` · ${contextSuffix}` : ""}
-            {preview.importedAt ? ` · ${formatDateTime(preview.importedAt)}` : ""}
-            {!preview.importedAt &&
-            !isCsvPreview(preview) &&
-            preview.snapshotMetadata?.capturedAt
-              ? ` · Captured ${formatDateTime(preview.snapshotMetadata.capturedAt)}`
-              : ""}
-          </span>
-        </div>
-        {completed ? <span className="status-badge success">Complete</span> : null}
-      </div>
-
-      {completed ? (
-        <div className="import-complete-callout" role="status">
-          The replacement finished successfully. You can restore an earlier version from Update
-          history below.
-        </div>
-      ) : (
-        <p className="review-assurance">
-          Nothing has been replaced yet. Review the totals and warnings before continuing.
-        </p>
-      )}
-
-      <div className="collection-comparison" aria-label="Current and proposed collection totals">
-        {!completed ? (
-          <div className="comparison-column">
-            <span>Current collection</span>
-            <strong>{previousTitles.toLocaleString()} cards</strong>
-            <small>
-              {currentOwnedCopies === null
-                ? "Copy count unavailable"
-                : `${currentOwnedCopies.toLocaleString()} copies`}
-            </small>
-          </div>
-        ) : null}
-        <div className="comparison-arrow" aria-hidden="true">
-          {completed ? "✓" : "→"}
-        </div>
-        <div className="comparison-column proposed">
-          <span>{completed ? "Updated collection" : "After replacement"}</span>
-          <strong>{preview.ownedTitles.toLocaleString()} cards</strong>
-          <small>{preview.ownedCopies.toLocaleString()} copies</small>
-        </div>
-      </div>
-
-      <div className="import-diff-summary">
-        <div>
-          <span>Added</span>
-          <strong>+{preview.diff.addedTitles.toLocaleString()}</strong>
-        </div>
-        <div className={preview.diff.removedTitles > 0 ? "has-warning" : ""}>
-          <span>Removed</span>
-          <strong>−{preview.diff.removedTitles.toLocaleString()}</strong>
+          <dt>Added</dt>
+          <dd className={preview.diff.addedTitles > 0 ? "diff-added" : undefined}>
+            {preview.diff.addedTitles.toLocaleString()}
+          </dd>
         </div>
         <div>
-          <span>Changed</span>
-          <strong>{preview.diff.changedTitles.toLocaleString()}</strong>
+          <dt>Removed</dt>
+          <dd className={preview.diff.removedTitles > 0 ? "diff-removed" : undefined}>
+            {preview.diff.removedTitles.toLocaleString()}
+          </dd>
         </div>
-        <div className={unresolvedCount > 0 ? "has-warning" : ""}>
-          <span>Couldn’t identify</span>
-          <strong>{unresolvedCount.toLocaleString()}</strong>
+        <div>
+          <dt>Changed</dt>
+          <dd>{preview.diff.changedTitles.toLocaleString()}</dd>
         </div>
-      </div>
+      </dl>
 
-      {isCsvPreview(preview) && preview.unresolvedRows.length ? (
-        <div className="subpanel import-warning-panel">
-          <div className="panel-header">
-            <h3>Cards needing review</h3>
-            <span>{preview.unresolvedRows.length.toLocaleString()}</span>
-          </div>
-          <p>
-            These cards will be kept as local entries, but they could not be matched to the card
-            catalog.
-          </p>
-          <ul className="issue-list">
-            {preview.unresolvedRows.slice(0, 6).map((entry, index) => (
-              <li key={`${entry.Id}-${entry.Name}-${index}`}>
-                {entry.Name} · {entry.Set}
-              </li>
-            ))}
-          </ul>
-          {preview.unresolvedRows.length > 6 ? (
-            <small>Plus {preview.unresolvedRows.length - 6} more.</small>
+      <p className="collection-sync-note">
+        After update · <strong>{preview.ownedTitles.toLocaleString()} cards</strong> ·{" "}
+        <strong>{preview.ownedCopies.toLocaleString()} copies</strong>
+      </p>
+
+      {unresolved + unmatched > 0 ? (
+        <div className="collection-review-warning">
+          {unresolved > 0 ? (
+            <p>{unresolved.toLocaleString()} unmatched cards will be kept as local entries.</p>
+          ) : null}
+          {unmatched > 0 ? (
+            <p>{unmatched.toLocaleString()} unknown source entries will be skipped.</p>
           ) : null}
         </div>
       ) : null}
 
-      {!isCsvPreview(preview) && preview.unresolvedCards.length ? (
-        <div className="subpanel import-warning-panel">
-          <div className="panel-header">
-            <h3>Cards needing review</h3>
-            <span>{preview.unresolvedCards.length.toLocaleString()}</span>
-          </div>
-          <p>
-            These cards will be kept as local entries, but they could not be matched to the card
-            catalog.
-          </p>
-          <ul className="issue-list">
-            {preview.unresolvedCards.slice(0, 6).map((entry) => (
-              <li key={entry.name}>
-                {entry.name} · {entry.titleCount.toLocaleString()} copies
-              </li>
-            ))}
-          </ul>
-          {preview.unresolvedCards.length > 6 ? (
-            <small>Plus {preview.unresolvedCards.length - 6} more.</small>
-          ) : null}
-        </div>
-      ) : null}
-
-      {!isCsvPreview(preview) && preview.unmatchedEntries.length ? (
-        <div className="subpanel import-warning-panel">
-          <div className="panel-header">
-            <h3>Unknown source entries</h3>
-            <span>{preview.unmatchedEntries.length.toLocaleString()}</span>
-          </div>
-          <p>
-            These source entries are not in the current catalog and will not appear in the
-            collection.
-          </p>
-        </div>
-      ) : null}
-
-      {!completed && collectorCatalogMismatch ? (
-        <div className="subpanel import-warning-panel" role="alert">
-          <div className="panel-header">
-            <h3>Card catalog needs updating</h3>
-            <span>Import blocked</span>
-          </div>
-          <p>
-            Too few Arena entries matched the local card catalog to replace the collection safely.
-            Sync card data, then read the collection from Arena again.
-          </p>
+      {collectorCatalogMismatch ? (
+        <div className="collection-review-warning" role="alert">
+          <strong>Card catalog needs updating</strong>
+          <p>Too few Arena entries matched the catalog. Sync card data, then read the collection again.</p>
         </div>
       ) : null}
 
       <details className="technical-details">
-        <summary>Technical details</summary>
+        <summary>Review details</summary>
+        {unresolvedNames.length ? (
+          <ul className="collection-unmatched-list">
+            {unresolvedNames.map((name, index) => <li key={`${name}-${index}`}>{name}</li>)}
+            {unresolved > unresolvedNames.length ? <li>Plus {unresolved - unresolvedNames.length} more.</li> : null}
+          </ul>
+        ) : null}
         <dl className="technical-details-grid">
-          {isCsvPreview(preview) ? (
+          {contextSuffix ? (
+            <div>
+              <dt>Source file</dt>
+              <dd>{contextSuffix}</dd>
+            </div>
+          ) : null}
+          <div>
+            <dt>Current collection</dt>
+            <dd>
+              {previousTitles.toLocaleString()} cards
+              {currentOwnedCopies === null ? "" : ` · ${currentOwnedCopies.toLocaleString()} copies`}
+            </dd>
+          </div>
+          {csv ? (
             <>
               <div>
                 <dt>Rows read</dt>
@@ -266,7 +199,7 @@ export function CollectionImportPreview({
         </dl>
       </details>
 
-      {!completed && suspicious ? (
+      {suspicious ? (
         <label className="risk-acknowledgement">
           <input
             checked={riskAcknowledged}
@@ -281,25 +214,19 @@ export function CollectionImportPreview({
         </label>
       ) : null}
 
-      {!completed ? (
-        <div className="review-actions">
-          <button className="ghost-button" disabled={importing} onClick={onCancel} type="button">
-            Back
-          </button>
-          <button
-            className="primary-button replace-collection-button"
-            disabled={
-              importing ||
-              collectorCatalogMismatch ||
-              (suspicious && !riskAcknowledged)
-            }
-            onClick={() => onConfirm(suspicious && riskAcknowledged)}
-            type="button"
-          >
-            {importing ? "Replacing collection..." : "Replace current collection"}
-          </button>
-        </div>
-      ) : null}
+      <div className="review-actions">
+        <button className="ghost-button" disabled={importing} onClick={onCancel} type="button">
+          Discard preview
+        </button>
+        <button
+          className="primary-button collection-primary"
+          disabled={importing || collectorCatalogMismatch || (suspicious && !riskAcknowledged)}
+          onClick={() => onConfirm(suspicious && riskAcknowledged)}
+          type="button"
+        >
+          {importing ? "Updating collection…" : "Accept changes"}
+        </button>
+      </div>
     </section>
   );
 }

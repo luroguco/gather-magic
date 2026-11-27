@@ -3,6 +3,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import type {
+  CollectionImportSummary,
   UntappedCaptureStatus
 } from "../../types";
 import { ImportScreen } from "./ImportScreen";
@@ -82,20 +83,31 @@ const buildProps = (overrides: Partial<Props> = {}): Props => ({
   ...overrides
 });
 
-describe("ImportScreen free Arena sync workflow", () => {
-  it("selects free Companion sync by default while status is loading", () => {
+const syncPreview: CollectionImportSummary = {
+  source: "untapped-json",
+  extractedPath: "/tmp/capture.json",
+  catalogSource: "database",
+  rawEntryCount: 10,
+  matchedGrpIds: 10,
+  unmatchedGrpIds: 0,
+  unmatchedEntries: [],
+  cardsMatched: 10,
+  ownedTitles: 10,
+  ownedCopies: 18,
+  rawOwnedCopies: 18,
+  unresolvedCards: [],
+  diff: { addedTitles: 2, removedTitles: 1, changedTitles: 1, unchangedTitles: 7 }
+};
+
+describe("ImportScreen", () => {
+  it("keeps the default screen focused on sync while Companion is loading", () => {
     render(<ImportScreen {...buildProps()} />);
 
-    expect(
-      screen.getByRole("group", { name: "Recommended collection method" })
-    ).toHaveTextContent("Sync from Arena");
-    expect(
-      screen.getByRole("heading", { name: "Sync from running MTG Arena" })
-    ).toBeInTheDocument();
-    expect(screen.getByText("Checking…")).toBeInTheDocument();
-    expect(
-      screen.queryByRole("heading", { name: "Upload an Arena CSV" })
-    ).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Collection sync" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Sync collection" })).toBeDisabled();
+    expect(screen.getByText("Checking for Untapped Companion…")).toBeInTheDocument();
+    expect(screen.getByText("More options").closest("details")).not.toHaveAttribute("open");
+    expect(screen.queryByRole("heading", { name: "Collection history" })).not.toBeInTheDocument();
   });
 
   it("offers the required one-time Companion restart", () => {
@@ -120,24 +132,46 @@ describe("ImportScreen free Arena sync workflow", () => {
     expect(onRestartUntappedCompanion).toHaveBeenCalledTimes(1);
   });
 
-  it("enables free one-click sync and keeps CSV reachable", () => {
+  it("replaces the sync action with the diff, then returns to sync after acceptance", () => {
     const onCaptureUntappedCollection = vi.fn();
-    render(
-      <ImportScreen
-        {...buildProps({
-          untappedHelperStatus: untappedStatus(),
-          onCaptureUntappedCollection
-        })}
-      />
-    );
+    const onConfirmUntappedImport = vi.fn();
+    const props = buildProps({
+      untappedHelperStatus: untappedStatus(),
+      onCaptureUntappedCollection,
+      onConfirmUntappedImport
+    });
+    const { rerender } = render(<ImportScreen {...props} />);
 
     fireEvent.click(screen.getByRole("button", { name: "Sync collection" }));
     expect(onCaptureUntappedCollection).toHaveBeenCalledTimes(1);
 
-    fireEvent.click(screen.getByText("Other import methods"));
-    fireEvent.click(screen.getByRole("button", { name: /Arena CSV/i }));
-    expect(
-      screen.getByRole("heading", { name: "Upload an Arena CSV" })
-    ).toBeInTheDocument();
+    rerender(<ImportScreen {...props} untappedPreviewLoading />);
+    expect(screen.getByRole("status")).toHaveTextContent("calculating changes");
+    expect(screen.queryByRole("button", { name: "Accept changes" })).not.toBeInTheDocument();
+
+    rerender(<ImportScreen {...props} untappedPreview={syncPreview} />);
+    expect(screen.getByRole("heading", { name: "Review changes" })).toHaveFocus();
+    expect(screen.queryByRole("button", { name: "Sync collection" })).not.toBeInTheDocument();
+    expect(screen.queryByText("More options")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Accept changes" }));
+    expect(onConfirmUntappedImport).toHaveBeenCalledWith(false);
+
+    rerender(<ImportScreen {...props} untappedPreview={{ ...syncPreview, importedAt: "2026-07-24" }} />);
+    expect(screen.getByRole("heading", { name: "Collection updated" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Sync collection" })).toBeEnabled();
+  });
+
+  it("opens CSV import and history from More options", () => {
+    render(<ImportScreen {...buildProps({ untappedHelperStatus: untappedStatus() })} />);
+
+    fireEvent.click(screen.getByText("More options"));
+    fireEvent.click(screen.getByRole("button", { name: "Upload Arena CSV" }));
+    expect(screen.getByLabelText("Choose an Arena collection CSV")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Sync collection" })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Back to sync" }));
+    fireEvent.click(screen.getByText("More options"));
+    fireEvent.click(screen.getByRole("button", { name: "Collection history" }));
+    expect(screen.getByRole("heading", { name: "Collection history" })).toBeInTheDocument();
   });
 });

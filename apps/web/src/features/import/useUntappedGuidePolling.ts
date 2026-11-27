@@ -14,6 +14,7 @@ const getUntappedCaptureIdentity = (capture: UntappedCaptureFile | null) =>
 type UseUntappedGuidePollingArgs = {
   activeTab: "search" | "stats" | "decks" | "import";
   untappedGuideActive: boolean;
+  untappedImporting: boolean;
   lastAutoPreviewedCaptureId: string | null;
   setUntappedHelperStatus: Dispatch<SetStateAction<UntappedCaptureStatus | null>>;
   setUntappedGuideActive: Dispatch<SetStateAction<boolean>>;
@@ -31,6 +32,7 @@ type UseUntappedGuidePollingArgs = {
 export const useUntappedGuidePolling = ({
   activeTab,
   untappedGuideActive,
+  untappedImporting,
   lastAutoPreviewedCaptureId,
   setUntappedHelperStatus,
   setUntappedGuideActive,
@@ -43,13 +45,19 @@ export const useUntappedGuidePolling = ({
   onError
 }: UseUntappedGuidePollingArgs) => {
   useEffect(() => {
-    if (activeTab !== "import" || !untappedGuideActive || typeof window === "undefined") {
+    if (activeTab !== "import" || !untappedGuideActive || untappedImporting || typeof window === "undefined") {
       return;
     }
 
     let cancelled = false;
+    let polling = false;
+    let readingCapture = false;
 
     const poll = async () => {
+      if (polling) {
+        return;
+      }
+      polling = true;
       try {
         const nextStatus = await getUntappedHelperStatus();
         if (cancelled) {
@@ -59,6 +67,7 @@ export const useUntappedGuidePolling = ({
         setUntappedHelperStatus(nextStatus);
         if (!nextStatus.showDevTools) {
           setUntappedGuideActive(false);
+          return;
         }
 
         const latestCaptureId = getUntappedCaptureIdentity(nextStatus.latestCapture);
@@ -66,7 +75,7 @@ export const useUntappedGuidePolling = ({
           return;
         }
 
-        setLastAutoPreviewedCaptureId(latestCaptureId);
+        readingCapture = true;
         setUntappedPreviewLoading(true);
         try {
           const preview = await previewLatestUntappedCapture();
@@ -83,14 +92,18 @@ export const useUntappedGuidePolling = ({
             onError(error instanceof Error ? error.message : "Failed to preview the latest Untapped capture.");
           }
         } finally {
+          readingCapture = false;
           if (!cancelled) {
             setUntappedPreviewLoading(false);
+            setLastAutoPreviewedCaptureId(latestCaptureId);
           }
         }
       } catch (error) {
         if (!cancelled) {
           onError(error instanceof Error ? error.message : "Failed to poll Untapped capture status.");
         }
+      } finally {
+        polling = false;
       }
     };
 
@@ -102,6 +115,9 @@ export const useUntappedGuidePolling = ({
     return () => {
       cancelled = true;
       window.clearInterval(intervalId);
+      if (readingCapture) {
+        setUntappedPreviewLoading(false);
+      }
     };
   }, [
     activeTab,
@@ -115,6 +131,7 @@ export const useUntappedGuidePolling = ({
     setUntappedPreview,
     setUntappedPreviewLoading,
     setUntappedPreviewSource,
-    untappedGuideActive
+    untappedGuideActive,
+    untappedImporting
   ]);
 };
