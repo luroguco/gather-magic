@@ -32,6 +32,15 @@ export type DeckCardInput = {
   section: "main" | "sideboard" | "commander";
   cardName?: string | undefined;
   typeLine?: string | undefined;
+  manaCost?: string | null | undefined;
+  manaValue?: number | undefined;
+  rarity?: string | undefined;
+  imageUrl?: string | null | undefined;
+  colors?: string[] | undefined;
+  colorIdentity?: string[] | undefined;
+  producedMana?: string[] | undefined;
+  oracleText?: string | undefined;
+  mechanics?: Array<{ slug: string; label: string; type: "keyword" | "derived" }> | undefined;
   ownedCount?: number | null | undefined;
 };
 
@@ -43,6 +52,7 @@ export type DeckRecord = {
   createdAt: string;
   updatedAt: string;
   source: "local" | "arena";
+  forkedFromDeckId: string | null;
   externalId: string | null;
   sourceFormat: string | null;
   sourceUpdatedAt: string | null;

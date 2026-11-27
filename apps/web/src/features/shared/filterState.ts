@@ -1,4 +1,11 @@
-import type { ArenaFormat, Mechanic } from "../../types";
+import type {
+  ArenaFormat,
+  CardColorMatchMode,
+  CardMechanicsMode,
+  CardSortDir,
+  CardSortKey,
+  Mechanic
+} from "../../types";
 
 export const FORMATS = [
   ["standard", "Standard"],
@@ -17,18 +24,22 @@ export const DECK_FORMATS = [
   ["other", "Other / Event"]
 ] as const;
 
-export const COLORS = ["W", "U", "B", "R", "G"] as const;
+export const COLORS = ["W", "U", "B", "R", "G", "C"] as const;
 export const CARD_TYPES = ["Creature", "Instant", "Sorcery", "Artifact", "Enchantment", "Planeswalker", "Land"] as const;
 export const RARITIES = ["common", "uncommon", "rare", "mythic"] as const;
-export const SEARCH_PAGE_SIZE = 50_000;
-export const INITIAL_VISIBLE_RESULTS = 120;
-export const VISIBLE_RESULTS_STEP = 120;
+export const SEARCH_PAGE_SIZE = 80;
+export const EXPORT_PAGE_SIZE = 50_000;
+export const INITIAL_VISIBLE_RESULTS = 80;
+export const VISIBLE_RESULTS_STEP = 80;
+export const SEARCH_OWNED_STORAGE_KEY = "mtga.search-owned-only";
 
 export type FilterState = {
   q: string;
   format: ArenaFormat | "";
   colors: string[];
+  colorMatch: CardColorMatchMode;
   mechanics: string[];
+  mechanicsMode: CardMechanicsMode;
   types: string[];
   subtypes: string;
   rarity: string[];
@@ -37,6 +48,8 @@ export type FilterState = {
   manaValueMin: string;
   manaValueMax: string;
   ownedOnly: boolean;
+  sortBy: CardSortKey;
+  sortDir: CardSortDir;
   drilldownKind: "" | StatsDrilldownKind;
   drilldownKey: string;
   drilldownLabel: string;
@@ -54,23 +67,38 @@ export type MechanicSection = {
   items: Mechanic[];
 };
 
+export const loadStoredSearchOwnedOnly = (): boolean => {
+  if (typeof window === "undefined") {
+    return true;
+  }
+  const stored = window.localStorage.getItem(SEARCH_OWNED_STORAGE_KEY);
+  if (stored === "false") {
+    return false;
+  }
+  return true;
+};
+
 const defaultFilterState = {
   q: "",
   format: "standard" as ArenaFormat,
   colors: [] as string[],
+  colorMatch: "subset" as CardColorMatchMode,
   mechanics: [] as string[],
+  mechanicsMode: "all" as CardMechanicsMode,
   types: [] as string[],
   subtypes: "",
   rarity: [] as string[],
   playableCountMin: "",
   playableCountMax: "",
   manaValueMin: "",
-  manaValueMax: ""
+  manaValueMax: "",
+  sortBy: "owned" as CardSortKey,
+  sortDir: "desc" as CardSortDir
 };
 
 export const defaultSearch: FilterState = {
   ...defaultFilterState,
-  ownedOnly: false,
+  ownedOnly: true,
   drilldownKind: "",
   drilldownKey: "",
   drilldownLabel: ""
@@ -112,7 +140,10 @@ const keywordBucketOrder = ["evasion", "defense", "casting", "resources", "libra
 export const toggleValue = (values: string[], value: string) =>
   values.includes(value) ? values.filter((entry) => entry !== value) : [...values, value];
 
-export const buildSearchParams = (state: FilterState) => {
+export const buildSearchParams = (
+  state: FilterState,
+  options?: { page?: number; pageSize?: number }
+) => {
   const params = new URLSearchParams();
 
   if (state.q.trim()) {
@@ -123,9 +154,13 @@ export const buildSearchParams = (state: FilterState) => {
   }
   if (state.colors.length) {
     params.set("colors", state.colors.join(","));
+    params.set("colorMatch", state.colorMatch);
   }
   if (state.mechanics.length) {
     params.set("mechanics", state.mechanics.join(","));
+    if (state.mechanics.length > 1) {
+      params.set("mechanicsMode", state.mechanicsMode);
+    }
   }
   if (state.types.length) {
     params.set("types", state.types.join(","));
@@ -162,9 +197,15 @@ export const buildSearchParams = (state: FilterState) => {
     params.set("drilldownKind", state.drilldownKind);
     params.set("drilldownKey", state.drilldownKey);
   }
+  if (state.sortBy) {
+    params.set("sortBy", state.sortBy);
+  }
+  if (state.sortDir) {
+    params.set("sortDir", state.sortDir);
+  }
 
-  params.set("page", "1");
-  params.set("pageSize", String(SEARCH_PAGE_SIZE));
+  params.set("page", String(options?.page ?? 1));
+  params.set("pageSize", String(options?.pageSize ?? SEARCH_PAGE_SIZE));
   return params;
 };
 
@@ -173,14 +214,18 @@ export const mergeSharedFilterFields = (target: FilterState, source: FilterState
   q: source.q,
   format: source.format,
   colors: [...source.colors],
+  colorMatch: source.colorMatch,
   mechanics: [...source.mechanics],
+  mechanicsMode: source.mechanicsMode,
   types: [...source.types],
   subtypes: source.subtypes,
   rarity: [...source.rarity],
   playableCountMin: source.playableCountMin,
   playableCountMax: source.playableCountMax,
   manaValueMin: source.manaValueMin,
-  manaValueMax: source.manaValueMax
+  manaValueMax: source.manaValueMax,
+  sortBy: source.sortBy,
+  sortDir: source.sortDir
 });
 
 export const clearDrilldownState = (state: FilterState): FilterState => ({

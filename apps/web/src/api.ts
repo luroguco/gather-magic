@@ -3,6 +3,7 @@ import type {
   ArenaDeckSyncSummary,
   CardStatsResponse,
   CardDetail,
+  CardSynergyResponse,
   CollectionCsvPreview,
   CollectionImportHistoryItem,
   CollectionImportSummary,
@@ -12,7 +13,10 @@ import type {
   Deck,
   DeckBulkExport,
   DeckCard,
+  DeckLensAnalysis,
   DeckListItem,
+  DeckSwapsResponse,
+  DeckTextImportPreview,
   Mechanic,
   UntappedCaptureImportSummary,
   UntappedCaptureStartResult,
@@ -93,6 +97,22 @@ export const getCardStats = (params: URLSearchParams) =>
   request<CardStatsResponse>(`/api/stats/cards?${params.toString()}`);
 
 export const getCard = (id: string) => request<CardDetail>(`/api/cards/${id}`);
+
+export const getCardSynergies = (
+  id: string,
+  options?: {
+    format?: string | undefined;
+    ownedOnly?: boolean | undefined;
+    colors?: string[] | undefined;
+  }
+) => {
+  const params = new URLSearchParams();
+  if (options?.format) params.set("format", options.format);
+  if (typeof options?.ownedOnly === "boolean") params.set("ownedOnly", String(options.ownedOnly));
+  if (options?.colors?.length) params.set("colors", options.colors.join(","));
+  const suffix = params.toString() ? `?${params.toString()}` : "";
+  return request<CardSynergyResponse>(`/api/cards/${id}/synergies${suffix}`);
+};
 
 export const getCoachIdeas = (payload: CoachIdeasRequest) =>
   request<CoachIdeasResponse>("/api/coach/ideas", {
@@ -306,3 +326,40 @@ export const exportDeck = (id: string) =>
 
 export const exportAllDecks = () =>
   request<DeckBulkExport>("/api/decks/exports/arena");
+
+export const forkDeck = (id: string, name?: string) =>
+  request<Deck>(`/api/decks/${id}/fork`, {
+    method: "POST",
+    headers: jsonHeaders,
+    body: JSON.stringify(name ? { name } : {})
+  });
+
+export const deleteDeck = (id: string) =>
+  request<{ deleted: boolean; id: string }>(`/api/decks/${id}`, {
+    method: "DELETE"
+  });
+
+export const analyzeDeck = (id: string) =>
+  request<DeckLensAnalysis>(`/api/decks/${id}/analyze`);
+
+export const getDeckSwaps = (deckId: string, cardId: string, ownedOnly = true) =>
+  request<DeckSwapsResponse>(`/api/decks/${deckId}/swaps/${encodeURIComponent(cardId)}?ownedOnly=${ownedOnly}`);
+
+export const previewDeckTextImport = (text: string, format: Deck["format"]) =>
+  request<DeckTextImportPreview>("/api/decks/import-text/preview", {
+    method: "POST",
+    headers: jsonHeaders,
+    body: JSON.stringify({ text, format })
+  });
+
+export const importDeckFromText = (payload: {
+  name: string;
+  format: Deck["format"];
+  text: string;
+  notes?: string;
+}) =>
+  request<{ deck: Deck; preview: DeckTextImportPreview }>("/api/decks/import-text", {
+    method: "POST",
+    headers: jsonHeaders,
+    body: JSON.stringify(payload)
+  });

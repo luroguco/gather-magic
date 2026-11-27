@@ -1,9 +1,11 @@
-import { useDeferredValue, useState } from "react";
+import { useDeferredValue, useEffect, useState } from "react";
 
 import type { StatsBreakdownItem } from "../../types";
 import {
+  SEARCH_OWNED_STORAGE_KEY,
   defaultSearch,
   defaultStatsFilters,
+  loadStoredSearchOwnedOnly,
   mergeSharedFilterFields,
   type FilterState,
   type FilterStateUpdater,
@@ -17,10 +19,20 @@ type StatsSearchViewOptions = {
 };
 
 export const useSyncedCardFilters = () => {
-  const [searchState, setSearchState] = useState(defaultSearch);
+  const [searchState, setSearchState] = useState<FilterState>(() => ({
+    ...defaultSearch,
+    ownedOnly: loadStoredSearchOwnedOnly()
+  }));
   const [statsState, setStatsState] = useState(defaultStatsFilters);
   const deferredSearchState = useDeferredValue(searchState);
   const deferredStatsState = useDeferredValue(statsState);
+
+  useEffect(() => {
+    if (typeof window === "undefined") {
+      return;
+    }
+    window.localStorage.setItem(SEARCH_OWNED_STORAGE_KEY, String(searchState.ownedOnly));
+  }, [searchState.ownedOnly]);
 
   const updateSearchFilters: FilterStateUpdater = (updater) => {
     setSearchState((current) => {

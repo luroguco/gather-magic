@@ -307,6 +307,47 @@ const migrations: Migration[] = [
         `
       ).run();
     }
+  },
+  {
+    version: 7,
+    name: "deck-workbench-indexes-and-fork-metadata",
+    up: (db) => {
+      const tables = new Set(
+        (
+          db
+            .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
+            .all() as Array<{ name: string }>
+        ).map((row) => row.name)
+      );
+
+      if (tables.has("decks")) {
+        const deckColumns = new Set(
+          (
+            db.pragma("table_info(decks)") as Array<{ name: string }>
+          ).map((column) => column.name)
+        );
+        if (!deckColumns.has("forked_from_deck_id")) {
+          db.exec("ALTER TABLE decks ADD COLUMN forked_from_deck_id TEXT");
+        }
+      }
+
+      if (tables.has("cards")) {
+        const cardColumns = new Set(
+          (
+            db.pragma("table_info(cards)") as Array<{ name: string }>
+          ).map((column) => column.name)
+        );
+        if (cardColumns.has("mana_value")) {
+          db.exec("CREATE INDEX IF NOT EXISTS idx_cards_mana_value ON cards(mana_value)");
+        }
+        if (cardColumns.has("rarity")) {
+          db.exec("CREATE INDEX IF NOT EXISTS idx_cards_rarity ON cards(rarity)");
+        }
+        if (cardColumns.has("released_at")) {
+          db.exec("CREATE INDEX IF NOT EXISTS idx_cards_released_at ON cards(released_at)");
+        }
+      }
+    }
   }
 ];
 

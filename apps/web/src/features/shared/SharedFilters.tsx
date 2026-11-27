@@ -85,12 +85,43 @@ export function SharedFilters({
       </label>
 
       <div className="filter-group">
-        <span>Colors</span>
-        <div className="chip-grid">
+        <div className="filter-heading">
+          <span>Colors</span>
+          <div className="inline-segmented" role="group" aria-label="Color match mode">
+            {(
+              [
+                ["subset", "Fits"],
+                ["exact", "Exact"],
+                ["any", "Any"]
+              ] as const
+            ).map(([mode, label]) => (
+              <button
+                key={mode}
+                className={state.colorMatch === mode ? "seg-chip active" : "seg-chip"}
+                onClick={() => updateState((current) => ({ ...current, colorMatch: mode }))}
+                title={
+                  mode === "subset"
+                    ? "Color identity fits within selected colors (includes colorless)"
+                    : mode === "exact"
+                      ? "Exact color identity match"
+                      : "Matches any selected color"
+                }
+                type="button"
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="chip-grid color-chip-grid">
           {COLORS.map((color) => (
             <button
               key={color}
-              className={state.colors.includes(color) ? "chip active" : "chip"}
+              className={
+                state.colors.includes(color)
+                  ? `chip color-chip color-${color.toLowerCase()} active`
+                  : `chip color-chip color-${color.toLowerCase()}`
+              }
               onClick={() =>
                 updateState((current) => ({
                   ...current,
@@ -165,9 +196,30 @@ export function SharedFilters({
       <div className="filter-group">
         <div className="filter-heading">
           <span>Mechanics</span>
-          <button className="ghost-button subtle-button" onClick={onOpenGlossary} type="button">
-            Glossary
-          </button>
+          <div className="filter-heading-actions">
+            {selectedMechanics.length > 1 ? (
+              <div className="inline-segmented" role="group" aria-label="Mechanic match mode">
+                {(
+                  [
+                    ["all", "All"],
+                    ["any", "Any"]
+                  ] as const
+                ).map(([mode, label]) => (
+                  <button
+                    key={mode}
+                    className={state.mechanicsMode === mode ? "seg-chip active" : "seg-chip"}
+                    onClick={() => updateState((current) => ({ ...current, mechanicsMode: mode }))}
+                    type="button"
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            ) : null}
+            <button className="ghost-button subtle-button" onClick={onOpenGlossary} type="button">
+              Glossary
+            </button>
+          </div>
         </div>
 
         {selectedMechanics.length ? (

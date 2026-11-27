@@ -89,7 +89,7 @@ export const buildApp = (
     origin: (origin, callback) => {
       callback(null, !origin || isAllowedOrigin(origin));
     },
-    methods: ["GET", "POST", "PATCH", "OPTIONS"]
+    methods: ["GET", "POST", "PATCH", "DELETE", "OPTIONS"]
   });
   app.register(multipart, {
     limits: {

@@ -204,27 +204,28 @@ export const derivedMechanicRules: DerivedRule[] = [
   {
     slug: "artifact-matters",
     label: "Artifact Matters",
-    definition: "Artifacts and cards that care about artifacts entering, existing, or being cast.",
-    test: ({ oracleText, typeLine }) =>
-      typeLine.includes("artifact") ||
+    definition: "Cards that care about artifacts entering, existing, or being cast.",
+    test: ({ oracleText }) =>
       textIncludesAny(oracleText, [
         "artifact spell",
         "artifacts you control",
         "whenever an artifact",
-        "artifact card"
+        "artifact card",
+        "for each artifact",
+        "affinity for artifacts"
       ])
   },
   {
     slug: "enchantment-matters",
     label: "Enchantment Matters",
-    definition: "Enchantments and cards that reward enchantment-heavy shells.",
-    test: ({ oracleText, typeLine }) =>
-      typeLine.includes("enchantment") ||
+    definition: "Cards that reward enchantment-heavy shells.",
+    test: ({ oracleText }) =>
       textIncludesAny(oracleText, [
         "enchantment spell",
         "enchantments you control",
         "whenever an enchantment",
-        "enchantment card"
+        "enchantment card",
+        "for each enchantment"
       ])
   },
   {
@@ -267,14 +268,15 @@ export const derivedMechanicRules: DerivedRule[] = [
   {
     slug: "ramp",
     label: "Ramp",
-    definition: "Cards that accelerate mana through lands, mana production, or Treasures.",
-    test: ({ oracleText }) =>
+    definition: "Nonland mana acceleration, land search, extra land drops, or Treasure makers.",
+    test: ({ oracleText, typeLine }) =>
       textIncludesAny(oracleText, [
         "search your library for a basic land",
-        "add {",
+        "search your library for a land",
         "additional land",
         "treasure token"
-      ])
+      ]) ||
+      (!typeLine.includes("land") && textIncludesAny(oracleText, ["add {"]))
   },
   {
     slug: "card-draw",

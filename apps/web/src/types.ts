@@ -110,14 +110,30 @@ export type CardStatsResponse = {
   };
 };
 
+export type CardColorMatchMode = "any" | "subset" | "exact";
+export type CardMechanicsMode = "any" | "all";
+export type CardSortKey = "owned" | "manaValue" | "name" | "rarity" | "releasedAt";
+export type CardSortDir = "asc" | "desc";
+
 export type DeckCard = {
   cardId: string;
   quantity: number;
   section: "main" | "sideboard" | "commander";
   cardName?: string;
   typeLine?: string;
-  manaCost?: string;
+  manaCost?: string | null;
   manaValue?: number;
+  rarity?: string;
+  imageUrl?: string | null;
+  colors?: string[];
+  colorIdentity?: string[];
+  producedMana?: string[];
+  oracleText?: string;
+  mechanics?: Array<{
+    slug: string;
+    label: string;
+    type: "keyword" | "derived";
+  }>;
   ownedCount?: number | null;
 };
 
@@ -129,6 +145,7 @@ export type Deck = {
   createdAt: string;
   updatedAt: string;
   source: "local" | "arena";
+  forkedFromDeckId?: string | null;
   externalId: string | null;
   sourceFormat: string | null;
   sourceUpdatedAt: string | null;
@@ -145,6 +162,7 @@ export type DeckListItem = {
   createdAt: string;
   updatedAt: string;
   source: "local" | "arena";
+  forkedFromDeckId?: string | null;
   externalId: string | null;
   sourceFormat: string | null;
   sourceUpdatedAt: string | null;
@@ -152,6 +170,130 @@ export type DeckListItem = {
   isFavorite: boolean;
   cardRows: number;
   totalCards: number;
+  colorIdentity?: string[];
+  ownedCardCount?: number;
+  missingCardCount?: number;
+  commanderName?: string | null;
+  commanderImageUrl?: string | null;
+};
+
+export type DeckLensAnalysis = {
+  deckId: string;
+  format: DeckFormat;
+  colorIdentity: string[];
+  curve: Array<{
+    bucket: "0" | "1" | "2" | "3" | "4" | "5" | "6+";
+    count: number;
+    creatures: number;
+    noncreatures: number;
+  }>;
+  averageManaValue: number;
+  typeBreakdown: {
+    creatures: number;
+    instants: number;
+    sorceries: number;
+    artifacts: number;
+    enchantments: number;
+    planeswalkers: number;
+    lands: number;
+    other: number;
+  };
+  manaSummary: Array<{
+    color: "W" | "U" | "B" | "R" | "G" | "C";
+    pipDemand: number;
+    manaSources: number;
+  }>;
+  roleCoverage: Array<{
+    role: string;
+    label: string;
+    current: number;
+    target: number;
+    status: "met" | "thin" | "heavy";
+    cardIds: string[];
+    searchPreset: {
+      mechanics?: string[];
+      types?: string[];
+      q?: string;
+    };
+  }>;
+  cardRoles: Record<
+    string,
+    {
+      primaryRole: string;
+      primaryRoleLabel: string;
+      roles: string[];
+      themes: string[];
+    }
+  >;
+  topThemes: Array<{ slug: string; label: string; count: number }>;
+  topTribes: Array<{ slug: string; label: string; count: number }>;
+  craftCost: {
+    common: number;
+    uncommon: number;
+    rare: number;
+    mythic: number;
+    totalMissing: number;
+  };
+  ownedSummary: {
+    totalCards: number;
+    ownedCopies: number;
+    missingCopies: number;
+  };
+};
+
+export type DeckSwapSuggestion = {
+  card: CardSummary;
+  score: number;
+  reasons: string[];
+};
+
+export type DeckSwapsResponse = {
+  targetName: string;
+  suggestions: DeckSwapSuggestion[];
+};
+
+export type DeckTextImportPreview = {
+  format: DeckFormat;
+  matchedCards: Array<{
+    cardId: string;
+    cardName: string;
+    quantity: number;
+    section: DeckCard["section"];
+    rarity: string;
+    ownedCount: number | null;
+    missingCount: number;
+    imageUrl: string | null;
+    typeLine: string;
+    manaCost: string | null;
+  }>;
+  unmatchedLines: Array<{ line: string; reason: string }>;
+  totalCards: number;
+  ownedCopies: number;
+  missingCopies: number;
+  craftCost: {
+    common: number;
+    uncommon: number;
+    rare: number;
+    mythic: number;
+  };
+};
+
+export type CardSynergyResponse = {
+  cardId: string;
+  cardName: string;
+  themes: Array<{ slug: string; label: string }>;
+  tribes: string[];
+  suggestedFilter: {
+    colors: string[];
+    colorMatch: "subset";
+    mechanics: string[];
+    subtypes: string;
+    label: string;
+  };
+  partners: Array<{
+    card: CardSummary;
+    reasons: string[];
+  }>;
 };
 
 export type ValidationResult = {

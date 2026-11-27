@@ -5,22 +5,37 @@ import { ARENA_FORMATS, type ArenaFormat } from "../lib/formats.js";
 import { getMechanicDefinition } from "../lib/mechanics.js";
 import type { CardSummary } from "../lib/types.js";
 
+export const CARD_COLOR_MATCH_MODES = ["any", "subset", "exact"] as const;
+export type CardColorMatchMode = (typeof CARD_COLOR_MATCH_MODES)[number];
+export const CARD_MECHANICS_MODES = ["any", "all"] as const;
+export type CardMechanicsMode = (typeof CARD_MECHANICS_MODES)[number];
+export const CARD_SORT_KEYS = ["owned", "manaValue", "name", "rarity", "releasedAt"] as const;
+export type CardSortKey = (typeof CARD_SORT_KEYS)[number];
+export const CARD_SORT_DIRS = ["asc", "desc"] as const;
+export type CardSortDir = (typeof CARD_SORT_DIRS)[number];
+
 export type SearchFilters = {
   q?: string | undefined;
   format?: ArenaFormat | undefined;
   colors?: string[] | undefined;
+  colorMatch?: CardColorMatchMode | undefined;
   mechanics?: string[] | undefined;
+  mechanicsMode?: CardMechanicsMode | undefined;
   types?: string[] | undefined;
   subtypes?: string[] | undefined;
   rarity?: string[] | undefined;
   sets?: string[] | undefined;
   ownedOnly?: boolean | undefined;
+  commanderEligible?: boolean | undefined;
+  excludeCardIds?: string[] | undefined;
   playableCountMin?: number | undefined;
   playableCountMax?: number | undefined;
   manaValueMin?: number | undefined;
   manaValueMax?: number | undefined;
   drilldownKind?: CardDrilldownKind | undefined;
   drilldownKey?: string | undefined;
+  sortBy?: CardSortKey | undefined;
+  sortDir?: CardSortDir | undefined;
   page: number;
   pageSize: number;
 };
@@ -343,11 +358,64 @@ const buildCardFilterQuery = (filters: SearchFilters) => {
   }
 
   if (filters.colors?.length) {
-    const colorClauses = filters.colors.map((color, index) => {
-      params[`color${index}`] = `%\"${color}\"%`;
-      return `cards.colors_json LIKE @color${index}`;
+    const allManaColors = ["W", "U", "B", "R", "G"] as const;
+    const normalizedColors = [...new Set(filters.colors.map((color) => color.toUpperCase()))];
+    const hasColorless = normalizedColors.includes("C");
+    const selectedManaColors = allManaColors.filter((color) => normalizedColors.includes(color));
+    const matchMode = filters.colorMatch ?? "any";
+
+    if (matchMode === "subset") {
+      if (selectedManaColors.length === 0 && hasColorless) {
+        conditions.push("cards.color_identity_json = '[]'");
+      } else if (selectedManaColors.length > 0) {
+        const excludedColors = allManaColors.filter((color) => !selectedManaColors.includes(color));
+        for (const excluded of excludedColors) {
+          conditions.push(`cards.color_identity_json NOT LIKE '%"${excluded}"%'`);
+        }
+      }
+    } else if (matchMode === "exact") {
+      if (selectedManaColors.length === 0 && hasColorless) {
+        conditions.push("cards.color_identity_json = '[]'");
+      } else if (selectedManaColors.length > 0) {
+        const exactClauses: string[] = [];
+        for (const color of selectedManaColors) {
+          exactClauses.push(`cards.color_identity_json LIKE '%"${color}"%'`);
+        }
+        for (const excluded of allManaColors.filter((color) => !selectedManaColors.includes(color))) {
+          exactClauses.push(`cards.color_identity_json NOT LIKE '%"${excluded}"%'`);
+        }
+        const exactGroup = `(${exactClauses.join(" AND ")})`;
+        conditions.push(hasColorless ? `(${exactGroup} OR cards.color_identity_json = '[]')` : exactGroup);
+      }
+    } else {
+      const colorClauses = selectedManaColors.map((color, index) => {
+        params[`color${index}`] = `%"${color}"%`;
+        return `cards.colors_json LIKE @color${index}`;
+      });
+      if (hasColorless) {
+        colorClauses.push("cards.colors_json = '[]'");
+      }
+      if (colorClauses.length) {
+        conditions.push(`(${colorClauses.join(" OR ")})`);
+      }
+    }
+  }
+
+  if (filters.commanderEligible) {
+    conditions.push(`(
+      lower(cards.type_line) LIKE '%planeswalker%'
+      OR (lower(cards.type_line) LIKE '%legendary%' AND lower(cards.type_line) LIKE '%creature%')
+      OR lower(cards.oracle_text) LIKE '%can be your commander%'
+    )`);
+  }
+
+  if (filters.excludeCardIds?.length) {
+    const limited = filters.excludeCardIds.slice(0, 500);
+    const excludePlaceholders = limited.map((cardId, index) => {
+      params[`excludeCard${index}`] = cardId;
+      return `@excludeCard${index}`;
     });
-    conditions.push(`(${colorClauses.join(" OR ")})`);
+    conditions.push(`cards.id NOT IN (${excludePlaceholders.join(", ")})`);
   }
 
   if (filters.types?.length) {
@@ -443,18 +511,32 @@ const buildCardFilterQuery = (filters: SearchFilters) => {
   }
 
   if (filters.mechanics?.length) {
-    const mechanicsList = filters.mechanics.map((_, index) => `@mechanic${index}`).join(", ");
-    filters.mechanics.forEach((mechanic, index) => {
-      params[`mechanic${index}`] = mechanic;
-    });
-    conditions.push(`
-      EXISTS (
-        SELECT 1
-        FROM card_mechanics mechanic_filter
-        WHERE mechanic_filter.card_id = cards.id
-          AND mechanic_filter.tag_slug IN (${mechanicsList})
-      )
-    `);
+    if (filters.mechanicsMode === "all" && filters.mechanics.length > 1) {
+      filters.mechanics.forEach((mechanic, index) => {
+        params[`mechanic${index}`] = mechanic;
+        conditions.push(`
+          EXISTS (
+            SELECT 1
+            FROM card_mechanics mechanic_filter_${index}
+            WHERE mechanic_filter_${index}.card_id = cards.id
+              AND mechanic_filter_${index}.tag_slug = @mechanic${index}
+          )
+        `);
+      });
+    } else {
+      const mechanicsList = filters.mechanics.map((_, index) => `@mechanic${index}`).join(", ");
+      filters.mechanics.forEach((mechanic, index) => {
+        params[`mechanic${index}`] = mechanic;
+      });
+      conditions.push(`
+        EXISTS (
+          SELECT 1
+          FROM card_mechanics mechanic_filter
+          WHERE mechanic_filter.card_id = cards.id
+            AND mechanic_filter.tag_slug IN (${mechanicsList})
+        )
+      `);
+    }
   }
 
   return {
@@ -540,6 +622,33 @@ const mapCardRow = (row: Record<string, unknown>): CardSummary => {
   };
 };
 
+const rarityRankSql = `
+  CASE lower(cards.rarity)
+    WHEN 'mythic' THEN 4
+    WHEN 'rare' THEN 3
+    WHEN 'uncommon' THEN 2
+    WHEN 'common' THEN 1
+    ELSE 0
+  END
+`;
+
+const buildOrderBySql = (sortBy?: CardSortKey, sortDir?: CardSortDir) => {
+  const dir = sortDir === "asc" ? "ASC" : sortDir === "desc" ? "DESC" : null;
+  switch (sortBy) {
+    case "name":
+      return `cards.name ${dir ?? "ASC"}`;
+    case "manaValue":
+      return `cards.mana_value ${dir ?? "ASC"}, ${playableOwnedCountSql} DESC, cards.name ASC`;
+    case "rarity":
+      return `${rarityRankSql} ${dir ?? "DESC"}, ${playableOwnedCountSql} DESC, cards.name ASC`;
+    case "releasedAt":
+      return `coalesce(cards.released_at, '') ${dir ?? "DESC"}, ${playableOwnedCountSql} DESC, cards.name ASC`;
+    case "owned":
+    default:
+      return `${playableOwnedCountSql} ${dir ?? "DESC"}, cards.name ASC`;
+  }
+};
+
 export const searchCards = (db: DbHandle, filters: SearchFilters) => {
   const params: Record<string, unknown> = {
     limit: filters.pageSize,
@@ -548,6 +657,7 @@ export const searchCards = (db: DbHandle, filters: SearchFilters) => {
   const built = buildCardFilterQuery(filters);
   Object.assign(params, built.params);
   const where = built.where;
+  const orderBy = buildOrderBySql(filters.sortBy, filters.sortDir);
 
   const totalRow = db
     .prepare(
@@ -581,7 +691,7 @@ export const searchCards = (db: DbHandle, filters: SearchFilters) => {
       FROM cards
       LEFT JOIN collection_cards ON collection_cards.card_id = cards.id
       ${where}
-      ORDER BY ${playableOwnedCountSql} DESC, cards.name ASC
+      ORDER BY ${orderBy}
       LIMIT @limit OFFSET @offset
     `
     )

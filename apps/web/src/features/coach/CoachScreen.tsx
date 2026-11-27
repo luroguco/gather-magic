@@ -34,6 +34,7 @@ type CoachSavePayload = {
 type CoachScreenProps = {
   status: AppStatus | null;
   onOpenCollection: () => void;
+  onOpenCardDetailById?: (cardId: string) => void;
   onSave: (
     payload: CoachSavePayload,
     options: { deckId: string | null; openEditor: boolean }
@@ -212,6 +213,7 @@ function CoachTechnicalEvidence({
 export function CoachScreen({
   status,
   onOpenCollection,
+  onOpenCardDetailById,
   onSave,
   loadIdeas = getCoachIdeas,
   loadPrototype = getCoachPrototype
@@ -674,7 +676,17 @@ export function CoachScreen({
                       {sectionCards.map((card) => (
                         <div className="coach-card-row" key={`${card.cardId}:${card.section}`}>
                           <div>
-                            <strong>{card.name}</strong>
+                            {onOpenCardDetailById ? (
+                              <button
+                                className="wb-card-link"
+                                onClick={() => onOpenCardDetailById(card.cardId)}
+                                type="button"
+                              >
+                                <strong>{card.name}</strong>
+                              </button>
+                            ) : (
+                              <strong>{card.name}</strong>
+                            )}
                             <span>
                               {card.quantity} needed · {card.ownedCount} owned
                               {card.missingCount > 0

@@ -14,9 +14,12 @@ import {
   capturePreviewUntappedCollection,
   capturePreviewCollectorSnapshot,
   createDeck,
+  deleteDeck,
   exportAllDecks,
   exportDeck,
+  forkDeck,
   getCard,
+  getCardSynergies,
   getCollectionImportHistory,
   getCollectorHelperStatus,
   importCollectorSnapshot,
@@ -54,8 +57,10 @@ import { useUntappedGuidePolling } from "./features/import/useUntappedGuidePolli
 import { buildCardSearchCsv, downloadCsvFile } from "./features/search/exportCards";
 import { SearchScreen } from "./features/search/SearchScreen";
 import { useCardSearch } from "./features/search/useCardSearch";
+import { CardHoverProvider } from "./features/shared/CardHoverPreview";
 import {
   CARD_TYPES,
+  EXPORT_PAGE_SIZE,
   buildSearchParams,
   clearDrilldownState,
   defaultSearch,
@@ -65,7 +70,6 @@ import {
   groupDerivedMechanics,
   groupKeywordMechanics,
   toggleValue,
-  VISIBLE_RESULTS_STEP,
   type FilterState,
   type StatsDrilldownKind
 } from "./features/shared/filterState";
@@ -234,6 +238,7 @@ function App() {
   const [activeTab, setActiveTab] = useState<
     "search" | "coach" | "stats" | "decks" | "import"
   >("search");
+  const [deckView, setDeckView] = useState<"library" | "workbench">("library");
   const [importMessage, setImportMessage] = useState("");
   const [errorMessage, setErrorMessage] = useState("");
   const [arenaDeckPreview, setArenaDeckPreview] =
@@ -336,11 +341,20 @@ function App() {
   const {
     cards,
     cardsTotal,
-    visibleResultsCount,
-    setVisibleResultsCount,
-    searchLoading
-  } = useCardSearch(deferredSearchState, (message) => setErrorMessage(message));
-  const { cardStats, statsLoading } = useCardStats(deferredStatsState, (message) => setErrorMessage(message));
+    searchLoading,
+    loadingMore,
+    hasMore,
+    loadMore
+  } = useCardSearch(
+    deferredSearchState,
+    (message) => setErrorMessage(message),
+    activeTab === "search"
+  );
+  const { cardStats, statsLoading } = useCardStats(
+    deferredStatsState,
+    (message) => setErrorMessage(message),
+    activeTab === "stats"
+  );
 
   const switchTab = (nextTab: typeof activeTab) => {
     if (typeof window !== "undefined" && activeTab === "search" && nextTab !== "search") {
@@ -615,11 +629,84 @@ function App() {
 
   const handleCreateDeck = async () => {
     try {
-      const created = await createAndSelectDeck(deckName, deckFormat);
+      await createAndSelectDeck(deckName, deckFormat);
       setDeckName("New Arena Deck");
+      setDeckView("workbench");
       switchTab("decks");
     } catch (error) {
       setErrorMessage(error instanceof Error ? error.message : "Failed to create deck.");
+    }
+  };
+
+  const handleForkDeck = async (deckId: string) => {
+    try {
+      setErrorMessage("");
+      const forked = await forkDeck(deckId);
+      await loadDecks(forked.id);
+      setValidation(await validateDeck(forked.id));
+      setExportText((await exportDeck(forked.id)).text);
+      setDeckView("workbench");
+      switchTab("decks");
+      setImportMessage(`Forked "${forked.name}" as an editable local brew.`);
+    } catch (error) {
+      setErrorMessage(error instanceof Error ? error.message : "Failed to fork deck.");
+    }
+  };
+
+  const handleDeleteDeck = async (deckId: string) => {
+    try {
+      setErrorMessage("");
+      await deleteDeck(deckId);
+      const nextDecks = await listDecks();
+      setDeckList(nextDecks);
+      if (activeDeck?.id === deckId) {
+        setDeckView("library");
+        const fallback = nextDecks[0]?.id;
+        if (fallback) {
+          await handleSelectDeck(fallback);
+        } else {
+          setActiveDeck(null);
+          setValidation(null);
+          setExportText("");
+        }
+      }
+      setImportMessage("Deleted local brew.");
+    } catch (error) {
+      setErrorMessage(error instanceof Error ? error.message : "Failed to delete deck.");
+    }
+  };
+
+  const handleImportedDeck = async (deck: Deck) => {
+    await loadDecks(deck.id);
+    setValidation(await validateDeck(deck.id));
+    setExportText((await exportDeck(deck.id)).text);
+    setDeckView("workbench");
+    switchTab("decks");
+    setImportMessage(`Imported "${deck.name}" as a local brew.`);
+  };
+
+  const handleSwapDeckCard = async (
+    fromCardId: string,
+    fromSection: DeckCard["section"],
+    replacementCard: CardSummary
+  ) => {
+    if (!activeDeck || activeDeck.source === "arena") {
+      return;
+    }
+    const reduced = activeDeck.cards
+      .map((card) =>
+        card.cardId === fromCardId && card.section === fromSection
+          ? { ...card, quantity: card.quantity - 1 }
+          : card
+      )
+      .filter((card) => card.quantity > 0);
+    const nextCards = mergeDeckCard(reduced, replacementCard.id, fromSection);
+    const nextDeck = { ...activeDeck, cards: nextCards };
+    setActiveDeck(nextDeck);
+    try {
+      await saveDeck(nextDeck);
+    } catch (error) {
+      setErrorMessage(error instanceof Error ? error.message : "Failed to apply swap.");
     }
   };
 
@@ -634,6 +721,7 @@ function App() {
     setValidation(await validateDeck(saved.id));
     setExportText((await exportDeck(saved.id)).text);
     if (options.openEditor) {
+      setDeckView("workbench");
       switchTab("decks");
     }
     return saved.id;
@@ -740,13 +828,17 @@ function App() {
   };
 
   const handleAddCard = async (card: CardSummary, section: DeckCard["section"] = "main") => {
-    if (!activeDeck) {
+    if (!activeDeck || activeDeck.source === "arena") {
       setPendingAdd({ card, section });
-      setQuickDeckFormat(searchState.format as Deck["format"]);
+      setQuickDeckFormat((searchState.format || "standard") as Deck["format"]);
       setDrawerCreateMode(false);
       setDeckTargetMenuOpen(true);
       setDeckDrawerOpen(true);
-      setErrorMessage("");
+      setErrorMessage(
+        activeDeck?.source === "arena"
+          ? `"${activeDeck.name}" is a read-only Arena snapshot. Choose a local brew, fork it, or create a new brew to add ${card.name}.`
+          : ""
+      );
       return;
     }
 
@@ -758,7 +850,7 @@ function App() {
   };
 
   const handleChangeDeckQuantity = async (cardId: string, section: DeckCard["section"], delta: number) => {
-    if (!activeDeck) {
+    if (!activeDeck || activeDeck.source === "arena") {
       return;
     }
 
@@ -1219,6 +1311,7 @@ function App() {
 
   const handleOpenDeckDetails = () => {
     setDeckDrawerOpen(false);
+    setDeckView("workbench");
     switchTab("decks");
   };
 
@@ -1330,9 +1423,16 @@ function App() {
     }
     return tableSort.direction === "asc" ? result : -result;
   });
-  const visibleCards = cards.slice(0, visibleResultsCount);
-  const visibleSortedCards = sortedCards.slice(0, visibleResultsCount);
+  const visibleCards = cards;
+  const visibleSortedCards = sortedCards;
   const activeDeckCards = activeDeck?.cards ?? [];
+  const activeDeckCardQuantities = new Map<string, number>();
+  for (const deckCard of activeDeckCards) {
+    activeDeckCardQuantities.set(
+      deckCard.cardId,
+      (activeDeckCardQuantities.get(deckCard.cardId) ?? 0) + deckCard.quantity
+    );
+  }
   const activeDeckTotalCards = activeDeckCards.reduce((total, deckCard) => total + deckCard.quantity, 0);
   const activeDeckSectionTotals = activeDeckCards.reduce(
     (totals, deckCard) => ({
@@ -1424,21 +1524,77 @@ function App() {
 
   const showCommanderAction = activeDeck?.format === "brawl" || activeDeck?.format === "standardbrawl";
   const renderActions = (card: CardSummary) => trailingActionButtons(card, showCommanderAction, handleAddCard);
-  const openCardDetail = async (card: CardSummary) => {
-    const cached = cardDetailCacheRef.current[card.id];
+  const openCardDetailById = async (cardId: string) => {
+    const cached = cardDetailCacheRef.current[cardId];
     if (cached) {
       setCardDetail(cached);
       return;
     }
     try {
       setCardDetailLoading(true);
-      const detail = await getCard(card.id);
-      cardDetailCacheRef.current[card.id] = detail;
+      const detail = await getCard(cardId);
+      cardDetailCacheRef.current[cardId] = detail;
       setCardDetail(detail);
     } catch (error) {
       setErrorMessage(error instanceof Error ? error.message : "Failed to load card details.");
     } finally {
       setCardDetailLoading(false);
+    }
+  };
+  const openCardDetail = (card: CardSummary) => openCardDetailById(card.id);
+
+  const handleFindSynergyFromDetail = async (card: CardDetail) => {
+    try {
+      setErrorMessage("");
+      const synergy = await getCardSynergies(card.id, {
+        format: searchState.format || undefined,
+        ownedOnly: true
+      });
+      updateSearchFilters((current) => ({
+        ...defaultSearch,
+        format: current.format,
+        ownedOnly: true,
+        colors: synergy.suggestedFilter.colors,
+        colorMatch: "subset",
+        mechanics: synergy.suggestedFilter.mechanics,
+        mechanicsMode: "any",
+        subtypes: synergy.suggestedFilter.subtypes
+      }));
+      setCardDetail(null);
+      switchTab("search");
+      setImportMessage(
+        `Synergy search for ${card.name}: ${synergy.suggestedFilter.label} (${synergy.partners.length} strong owned partners found).`
+      );
+    } catch (error) {
+      setErrorMessage(error instanceof Error ? error.message : "Could not find synergies.");
+    }
+  };
+
+  const handleStartBrewFromCard = async (card: CardDetail) => {
+    try {
+      setErrorMessage("");
+      const format = (searchState.format || "standard") as Deck["format"];
+      const isBrawl = format === "brawl" || format === "standardbrawl";
+      const typeLower = card.typeLine.toLowerCase();
+      const canBeCommander =
+        typeLower.includes("planeswalker") ||
+        (typeLower.includes("legendary") && typeLower.includes("creature")) ||
+        card.oracleText.toLowerCase().includes("can be your commander");
+      const section: DeckCard["section"] = isBrawl && canBeCommander ? "commander" : "main";
+      const created = await createDeck({
+        name: `${card.name} Brew`,
+        format,
+        notes: `Built around ${card.name}.`,
+        cards: [{ cardId: card.id, quantity: 1, section }]
+      });
+      await loadDecks(created.id);
+      setValidation(await validateDeck(created.id));
+      setExportText((await exportDeck(created.id)).text);
+      setCardDetail(null);
+      setDeckView("workbench");
+      switchTab("decks");
+    } catch (error) {
+      setErrorMessage(error instanceof Error ? error.message : "Failed to start brew.");
     }
   };
   const handleOpenStatsSearchView = () => {
@@ -1459,7 +1615,9 @@ function App() {
       setErrorMessage("");
       setImportMessage("");
       setSearchExportLoading(true);
-      const response = await searchCards(buildSearchParams(searchState));
+      const response = await searchCards(
+        buildSearchParams(searchState, { page: 1, pageSize: EXPORT_PAGE_SIZE })
+      );
       const csv = buildCardSearchCsv(response.items);
       const dateStamp = new Date().toISOString().slice(0, 10);
       downloadCsvFile(`mtga-card-search-${dateStamp}.csv`, csv);
@@ -1472,6 +1630,7 @@ function App() {
   };
 
   return (
+    <CardHoverProvider>
     <div className="app-shell">
       <header className="app-header">
         <div className="app-header-left">
@@ -1587,11 +1746,12 @@ function App() {
         </div>
       ) : null}
 
-      <main className={activeTab === "search" || activeTab === "stats" ? "app-main search-main" : "app-main"}>
+      <main className={activeTab === "search" || activeTab === "stats" || activeTab === "decks" ? "app-main search-main" : "app-main"}>
         {activeTab === "coach" ? (
           <CoachScreen
             status={status}
             onOpenCollection={() => switchTab("import")}
+            onOpenCardDetailById={(cardId) => void openCardDetailById(cardId)}
             onSave={handleSaveCoachDeck}
           />
         ) : null}
@@ -1604,6 +1764,7 @@ function App() {
             onOpenDeckDrawer={() => setDeckDrawerOpen(true)}
             selectedDeckLabel={selectedDeckLabel}
             activeDeckTotalCards={activeDeckTotalCards}
+            activeDeckCardQuantities={activeDeckCardQuantities}
             searchState={searchState}
             updateSearchFilters={updateSearchFilters}
             selectedSearchMechanics={selectedSearchMechanics}
@@ -1615,8 +1776,9 @@ function App() {
             cards={cards}
             cardsTotal={cardsTotal}
             searchLoading={searchLoading}
-            visibleResultsCount={visibleResultsCount}
-            onVisibleResultsCountChange={setVisibleResultsCount}
+            loadingMore={loadingMore}
+            hasMore={hasMore}
+            onLoadMore={() => void loadMore()}
             viewMode={viewMode}
             onViewModeChange={setViewMode}
             exportLoading={searchExportLoading}
@@ -1651,13 +1813,18 @@ function App() {
           <DecksScreen
             deckList={deckList}
             activeDeck={activeDeck}
+            deckView={deckView}
+            onDeckViewChange={setDeckView}
             deckName={deckName}
             deckFormat={deckFormat}
             onDeckNameChange={setDeckName}
             onDeckFormatChange={setDeckFormat}
             onCreateDeck={() => void handleCreateDeck()}
             onSelectDeck={(deckId) => void handleSelectDeck(deckId)}
-            onSaveDeck={(deck) => void saveDeck(deck)}
+            onSaveDeck={(deck) => saveDeck(deck)}
+            onForkDeck={(deckId) => handleForkDeck(deckId)}
+            onDeleteDeck={(deckId) => handleDeleteDeck(deckId)}
+            onImportedDeck={(deck) => void handleImportedDeck(deck)}
             validation={validation}
             onRefreshValidation={async (deckId) => {
               setValidation(await validateDeck(deckId));
@@ -1667,10 +1834,13 @@ function App() {
             deckGroup={deckGroup}
             onDeckSortChange={setDeckSort}
             onDeckGroupChange={setDeckGroup}
-            sortedDeckDisplayCards={sortedDeckDisplayCards}
-            deckCardGroups={deckCardGroups}
-            onChangeDeckQuantity={(cardId, section, delta) => void handleChangeDeckQuantity(cardId, section, delta)}
+            onChangeDeckQuantity={(cardId, section, delta) => handleChangeDeckQuantity(cardId, section, delta)}
+            onAddCardToActiveDeck={(card, section) => handleAddCard(card, section)}
+            onSwapDeckCard={(fromCardId, fromSection, replacementCard) =>
+              handleSwapDeckCard(fromCardId, fromSection, replacementCard)
+            }
             onActiveDeckChange={setActiveDeck}
+            onOpenCardDetailById={(cardId) => void openCardDetailById(cardId)}
             arenaDeckPreview={arenaDeckPreview}
             arenaDeckPreviewLoading={arenaDeckPreviewLoading}
             arenaDeckSyncing={arenaDeckSyncing}
@@ -1918,6 +2088,20 @@ function App() {
               <div className="card-detail-header-actions">
                 {cardDetail ? (
                   <>
+                    <button
+                      className="ghost-button subtle-button"
+                      onClick={() => void handleFindSynergyFromDetail(cardDetail)}
+                      type="button"
+                    >
+                      Find Synergy
+                    </button>
+                    <button
+                      className="ghost-button subtle-button"
+                      onClick={() => void handleStartBrewFromCard(cardDetail)}
+                      type="button"
+                    >
+                      Start Brew
+                    </button>
                     <a
                       className="ghost-button subtle-button button-link"
                       href={getUntappedSearchUrl(cardDetail.name)}
@@ -1943,7 +2127,16 @@ function App() {
             </div>
 
             {cardDetail ? (
-              <div className="card-detail-layout">
+              <div className="card-detail-layout with-artwork">
+                {cardDetail.imageUrl ? (
+                  <div className="card-detail-artwork">
+                    <img
+                      alt={cardDetail.name}
+                      className="card-detail-art-img"
+                      src={cardDetail.imageUrl}
+                    />
+                  </div>
+                ) : null}
                 <section className="card-detail-primary">
                   <div className="card-detail-hero">
                     <ColorStrip colors={getCardAccentColors(cardDetail)} />
@@ -2168,11 +2361,24 @@ function App() {
                   />
                   <div className="drawer-actions">
                     <button className="ghost-button subtle-button" onClick={handleOpenDeckDetails} type="button">
-                      Open full deck
+                      Open Workbench
                     </button>
-                    <button className="ghost-button subtle-button" onClick={() => void saveDeck(activeDeck)} type="button">
-                      Save now
-                    </button>
+                    {activeDeck.source === "arena" ? (
+                      <button
+                        className="primary-button"
+                        onClick={() => {
+                          setDeckDrawerOpen(false);
+                          void handleForkDeck(activeDeck.id);
+                        }}
+                        type="button"
+                      >
+                        Fork to Local Brew
+                      </button>
+                    ) : (
+                      <button className="ghost-button subtle-button" onClick={() => void saveDeck(activeDeck)} type="button">
+                        Save now
+                      </button>
+                    )}
                   </div>
                 </div>
 
@@ -2233,6 +2439,7 @@ function App() {
         </div>
       ) : null}
     </div>
+    </CardHoverProvider>
   );
 }
 
